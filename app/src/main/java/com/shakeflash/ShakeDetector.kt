@@ -14,7 +14,7 @@ import kotlin.math.sqrt
  * 用力晃手机通常会冲到 15~25）。误触多就调大，摇不动就调小。
  */
 class ShakeDetector(
-    private val threshold: Float = 13.5f,
+    private val threshold: Float = 16.0f,
     private val requiredShakes: Int = 3,
     private val maxGapMs: Long = 900L,
     private val cooldownMs: Long = 1200L,
