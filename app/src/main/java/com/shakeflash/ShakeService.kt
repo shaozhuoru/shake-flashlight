@@ -12,7 +12,9 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -32,6 +34,9 @@ class ShakeService : Service(), SensorEventListener {
 
         private const val CHANNEL_ID = "shakeflash_status"
         private const val NOTIFICATION_ID = 1
+
+        /** 手电筒点亮超过此时长自动关闭 */
+        private const val TORCH_TIMEOUT_MS = 5 * 60 * 1000L
 
         @Volatile
         var isRunning = false
@@ -53,6 +58,18 @@ class ShakeService : Service(), SensorEventListener {
     private var wakeLock: PowerManager.WakeLock? = null
 
     private val detector = ShakeDetector { onShake() }
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    /** 手电筒超时自动关闭：点亮满 5 分钟仍开着就熄灭 */
+    private val torchTimeoutRunnable = Runnable {
+        if (torch.isEnabled) {
+            torch.toggle()
+            vibrateShort()
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIFICATION_ID, buildNotification(torch.isEnabled))
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -91,6 +108,7 @@ class ShakeService : Service(), SensorEventListener {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(torchTimeoutRunnable)
         sensorManager.unregisterListener(this)
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
@@ -105,8 +123,11 @@ class ShakeService : Service(), SensorEventListener {
         vibrateShort()
         getSystemService(NotificationManager::class.java)
             .notify(NOTIFICATION_ID, buildNotification(torch.isEnabled))
-        if (result == null) {
-            // 切换失败（例如相机被占用），通知栏保持原状态即可
+
+        // 点亮后启动 5 分钟自动关闭计时；熄灭则取消计时
+        handler.removeCallbacks(torchTimeoutRunnable)
+        if (result == true) {
+            handler.postDelayed(torchTimeoutRunnable, TORCH_TIMEOUT_MS)
         }
     }
 
