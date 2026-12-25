@@ -48,15 +48,17 @@ class ShakeService : Service(), SensorEventListener {
 
     private lateinit var sensorManager: SensorManager
     private var accelerometer: Sensor? = null
+    private var gravitySensor: Sensor? = null
     private lateinit var torch: TorchController
     private var wakeLock: PowerManager.WakeLock? = null
 
-    private val detector = ShakeDetector { onDoubleShake() }
+    private val detector = ShakeDetector { onShake() }
 
     override fun onCreate() {
         super.onCreate()
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        gravitySensor = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)
         torch = TorchController(this)
         createChannel()
     }
@@ -81,6 +83,10 @@ class ShakeService : Service(), SensorEventListener {
         accelerometer?.let {
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
+        // 重力传感器用于精确扣除重力分量（设备没有时检测器自动退回滤波估计）
+        gravitySensor?.let {
+            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+        }
         return START_STICKY
     }
 
@@ -94,7 +100,7 @@ class ShakeService : Service(), SensorEventListener {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun onDoubleShake() {
+    private fun onShake() {
         val result = torch.toggle()
         vibrateShort()
         getSystemService(NotificationManager::class.java)
@@ -151,10 +157,14 @@ class ShakeService : Service(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (event.sensor.type != Sensor.TYPE_ACCELEROMETER) return
         val (x, y, z) = event.values
-        // timestamp 为纳秒，检测器按毫秒计算间隔
-        detector.onAccelerationChanged(x, y, z, event.timestamp / 1_000_000)
+        when (event.sensor.type) {
+            Sensor.TYPE_ACCELEROMETER ->
+                // timestamp 为纳秒，检测器按毫秒计算间隔
+                detector.onAccelerationChanged(x, y, z, event.timestamp / 1_000_000)
+            Sensor.TYPE_GRAVITY ->
+                detector.onGravityChanged(x, y, z)
+        }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
