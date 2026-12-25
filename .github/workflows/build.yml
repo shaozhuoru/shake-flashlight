@@ -20,6 +20,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # 显式指定包列表，避免 action 默认安装已下架的 "tools" 包导致失败
+          packages: platform-tools platforms;android-34 build-tools;34.0.0
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
