@@ -19,7 +19,7 @@ import kotlin.math.sqrt
  * 摇不动就调小 threshold。
  */
 class ShakeDetector(
-    private val threshold: Float = 8.0f,
+    private val threshold: Float = 6.5f,
     private val dominance: Float = 0.7f,
     private val requiredShakes: Int = 3,
     private val maxGapMs: Long = 900L,
