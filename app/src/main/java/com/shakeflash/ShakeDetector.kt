@@ -6,25 +6,29 @@ import kotlin.math.sqrt
 /**
  * 摇晃检测器：识别"快速左右摇三下"手势。
  *
- * 只响应手机"左右"方向（X 轴）的晃动：
- * 1. 从加速度计读数中扣除重力，得到线性加速度
- *    （优先使用系统重力传感器；设备不支持时退回低通滤波估计）
- * 2. 当左右分量的绝对值超过 [threshold]，且该分量占总线性加速度
- *    的比例不低于 [dominance] 时，记为一次"摇动"。
- *    前后晃、上下晃时左右分量占比很小，会被过滤掉。
- * 3. 连续 [requiredShakes] 次摇动、相邻间隔都在 [maxGapMs] 毫秒以内才触发回调。
- * 4. 触发后进入 [cooldownMs] 毫秒冷却期，防止同一段动作重复触发。
+ * 只响应手机"左右"方向（X 轴）的往复晃动，需同时满足：
+ * 1. 方向过滤：扣除重力后，左右分量绝对值超过 [threshold]，
+ *    且占总线性加速度的比例不低于 [dominance]（过滤前后/上下晃）
+ * 2. 交替过滤：连续 [requiredShakes] 次摇动的左右方向必须交替
+ *    （左→右→左…），单向撞动和翻转杂波不满足
+ * 3. 旋转闸门：检测到重力方向明显变化（手机正在翻转/转动）时，
+ *    立即取消当前计数——翻转产生的切向加速度尖峰一律无效
+ * 4. 相邻摇动间隔在 [maxGapMs] 毫秒以内，触发后进入 [cooldownMs] 毫秒冷却期
  *
- * 灵敏度调整：threshold 越小越灵敏；嫌误触多就调大 threshold 或 dominance。
+ * 灵敏度调整：嫌误触多就调大 threshold / dominance；
+ * 摇不动就调小 threshold。
  */
 class ShakeDetector(
     private val threshold: Float = 8.0f,
-    private val dominance: Float = 0.6f,
+    private val dominance: Float = 0.7f,
     private val requiredShakes: Int = 3,
     private val maxGapMs: Long = 900L,
     private val cooldownMs: Long = 1200L,
     private val onShake: () -> Unit
 ) {
+    /** 重力方向相邻两次采样夹角余弦低于此值视为"正在旋转" */
+    private val rotationCosGate = 0.99f
+
     // 重力估计值（优先来自重力传感器，否则低通滤波）
     private var gx = 0f
     private var gy = 0f
@@ -35,10 +39,24 @@ class ShakeDetector(
     private var above = false
     private var lastShakeAt = 0L
     private var streak = 0
+    private var lastSign = 0
     private var cooldownUntil = 0L
 
     /** 重力传感器数据（可选；无该传感器时自动使用低通滤波） */
     fun onGravityChanged(x: Float, y: Float, z: Float) {
+        if (gravityReady) {
+            // 旋转闸门：重力方向突变 => 手机正在翻转/转动，取消当前计数
+            val n1 = sqrt(gx * gx + gy * gy + gz * gz)
+            val n2 = sqrt(x * x + y * y + z * z)
+            if (n1 > 0.1f && n2 > 0.1f) {
+                val cos = (gx * x + gy * y + gz * z) / (n1 * n2)
+                if (cos < rotationCosGate) {
+                    above = false
+                    streak = 0
+                    lastSign = 0
+                }
+            }
+        }
         gx = x
         gy = y
         gz = z
@@ -72,12 +90,17 @@ class ShakeDetector(
         val ax = abs(lx)
         val linMag = sqrt(lx * lx + ly * ly + lz * lz)
 
-        // 有效摇动：左右分量够大，且在总运动中占主导（过滤前后/上下晃）
+        // 有效摇动：左右分量够大，且在总运动中占主导
         val isValidShake = ax >= threshold && ax >= dominance * linMag
 
         if (!above && isValidShake) {
-            // 上升沿：一次摇动（迟滞防止同一次晃动重复计数）
             above = true
+            val sign = if (lx > 0) 1 else -1
+            if (sign == lastSign) {
+                // 与上一次同方向：不是往复运动的新一拍，忽略
+                return
+            }
+            lastSign = sign
             streak = if (eventTimeMs - lastShakeAt <= maxGapMs) streak + 1 else 1
             lastShakeAt = eventTimeMs
             if (streak >= requiredShakes) {
@@ -96,6 +119,7 @@ class ShakeDetector(
         above = false
         lastShakeAt = 0L
         streak = 0
+        lastSign = 0
         cooldownUntil = 0L
     }
 }
