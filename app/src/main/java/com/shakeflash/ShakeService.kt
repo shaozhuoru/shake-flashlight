@@ -153,7 +153,7 @@ class ShakeService : Service(), SensorEventListener {
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type != Sensor.TYPE_ACCELEROMETER) return
         val (x, y, z) = event.values
-        detector.onAccelerationChanged(x, y, z, event.eventTime)
+        detector.onAccelerationChanged(x, y, z, event.timestamp)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
