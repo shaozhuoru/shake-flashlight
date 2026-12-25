@@ -4,13 +4,13 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * 摇晃检测器：识别"快速左右摇三下"手势。
+ * 摇晃检测器：识别"快速左右摇两下"手势。
  *
  * 只响应手机"左右"方向（X 轴）的往复晃动，需同时满足：
  * 1. 方向过滤：扣除重力后，左右分量绝对值超过 [threshold]，
  *    且占总线性加速度的比例不低于 [dominance]（过滤前后/上下晃）
  * 2. 交替过滤：连续 [requiredShakes] 次摇动的左右方向必须交替
- *    （左→右→左…），单向撞动和翻转杂波不满足
+ *    （左→右…），单向撞动和翻转杂波不满足
  * 3. 旋转闸门：检测到重力方向明显变化（手机正在翻转/转动）时，
  *    立即取消当前计数——翻转产生的切向加速度尖峰一律无效
  * 4. 相邻摇动间隔在 [maxGapMs] 毫秒以内，触发后进入 [cooldownMs] 毫秒冷却期
@@ -21,7 +21,7 @@ import kotlin.math.sqrt
 class ShakeDetector(
     private val threshold: Float = 6.5f,
     private val dominance: Float = 0.7f,
-    private val requiredShakes: Int = 3,
+    private val requiredShakes: Int = 2,
     private val maxGapMs: Long = 900L,
     private val cooldownMs: Long = 1200L,
     private val onShake: () -> Unit
