@@ -174,7 +174,10 @@ class ShakeService : Service(), SensorEventListener {
             @Suppress("DEPRECATION")
             getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
         }
-        vibrator.vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE))
+        if (!vibrator.hasVibrator()) return
+        // 双段短振动：晃动过程中单次短振几乎无感，双振更明显
+        val waveform = longArrayOf(0, 70, 70, 70)
+        vibrator.vibrate(VibrationEffect.createWaveform(waveform, -1))
     }
 
     override fun onSensorChanged(event: SensorEvent) {
