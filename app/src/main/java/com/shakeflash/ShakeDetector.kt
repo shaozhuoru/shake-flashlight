@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * 摇晃检测器：识别"快速左右摇三下"手势。
+ * 摇晃检测器：识别"快速左右摇五下"手势。
  *
  * 算法参考原生 shake 手势的通行实现：对加速度计合向量幅值围绕重力量
  * （约 9.81 m/s²）的偏离量做带滞回的振荡计数，而非单向冲量计数。
@@ -15,20 +15,22 @@ import kotlin.math.sqrt
  *    平移和原地晃同样有效。
  * 2. 节奏要求：相邻峰谷间隔在 [minGapMs]~[maxGapMs] 毫秒之间，
  *    连续 [requiredShakes] 次才触发。走路/口袋/单次磕碰是单峰或小幅，
- *    翻转是一次性大瞬态，都凑不齐"交替+紧凑节奏"，天然不误触。
- * 3. 方向弱校验（仅在凑满次数时做一次，不做实时闸门）：统计本次振荡
+ *    都凑不齐"交替+紧凑节奏"，天然不误触。
+ * 3. 姿态稳定闸门：振荡窗口内重力方向相对窗口起点偏转超过约 50°
+ *    即判定为翻转/翻搅并清零计数（原地晃手腕姿态小幅来回摆，不受影响）。
+ * 4. 方向弱校验（仅在凑满次数时做一次，不做实时闸门）：统计本次振荡
  *    窗口内线性加速度（扣除重力）的能量分布，左右分量（X 轴）能量占比
  *    不低于 [directionRatio] 才放行，过滤纯上下/前后晃。
  *    用"能量占比"而非瞬时占比，原地转动的切向加速度同样落在 X 轴上。
- * 4. 触发后进入 [cooldownMs] 毫秒冷却期。
+ * 5. 触发后进入 [cooldownMs] 毫秒冷却期。
  *
  * 灵敏度调整：嫌灵敏调大 peakThreshold / directionRatio；
  * 摇不动调小 peakThreshold。
  */
 class ShakeDetector(
-    private val peakThreshold: Float = 2.5f,
+    private val peakThreshold: Float = 3.5f,
     private val directionRatio: Float = 0.4f,
-    private val requiredShakes: Int = 3,
+    private val requiredShakes: Int = 5,
     private val maxGapMs: Long = 700L,
     private val minGapMs: Long = 60L,
     private val cooldownMs: Long = 1200L,
@@ -36,6 +38,16 @@ class ShakeDetector(
 ) {
     /** 静止时合加速度 ≈ 当地重力加速度 */
     private val gravityMagnitude = 9.80665f
+
+    /**
+     * 姿态稳定闸门：振荡窗口内重力方向相对窗口起点最大偏转不得超过
+     * [maxTiltCos]（约 50°）。原地晃手腕姿态只小幅来回摆，能通过；
+     * 翻转/翻搅会让重力方向扫过几十度以上，被拦截。
+     */
+    private val maxTiltCos = 0.64f
+    private var windowGx = 0f
+    private var windowGy = 0f
+    private var windowGz = 0f
 
     // 重力估计值（优先来自重力传感器，否则低通滤波）
     private var gx = 0f
@@ -65,6 +77,16 @@ class ShakeDetector(
 
     fun onAccelerationChanged(x: Float, y: Float, z: Float, eventTimeMs: Long) {
         if (eventTimeMs < cooldownUntil) return
+
+        // 姿态稳定闸门：窗口进行中检查重力方向偏转
+        if (streak > 0 && gravityReady) {
+            val n1 = sqrt(windowGx * windowGx + windowGy * windowGy + windowGz * windowGz)
+            val n2 = sqrt(gx * gx + gy * gy + gz * gz)
+            if (n1 > 0.1f && n2 > 0.1f) {
+                val cos = (windowGx * gx + windowGy * gy + windowGz * gz) / (n1 * n2)
+                if (cos < maxTiltCos) resetWindow()
+            }
+        }
 
         // 无重力传感器时，用低通滤波估计重力方向
         if (!gravityFromSensor) {
@@ -108,6 +130,12 @@ class ShakeDetector(
         streak = if (streak > 0 && gap <= maxGapMs) streak + 1 else 1
         lastSign = sign
         lastCountAt = eventTimeMs
+        if (streak == 1 && gravityReady) {
+            // 新窗口起点：记录当前重力方向作为姿态基准
+            windowGx = gx
+            windowGy = gy
+            windowGz = gz
+        }
 
         if (streak >= requiredShakes) {
             // 凑满次数：做一次方向弱校验后触发
