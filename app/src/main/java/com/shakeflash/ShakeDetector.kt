@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * 摇晃检测器：识别"快速左右摇五下"手势。
+ * 摇晃检测器：识别"快速左右摇三下"手势。
  *
  * 算法参考原生 shake 手势的通行实现：对加速度计合向量幅值围绕重力量
  * （约 9.81 m/s²）的偏离量做带滞回的振荡计数，而非单向冲量计数。
@@ -30,8 +30,8 @@ import kotlin.math.sqrt
 class ShakeDetector(
     private val peakThreshold: Float = 3.5f,
     private val directionRatio: Float = 0.4f,
-    private val requiredShakes: Int = 5,
-    private val maxGapMs: Long = 700L,
+    private val requiredShakes: Int = 3,
+    private val maxGapMs: Long = 250L,
     private val minGapMs: Long = 60L,
     private val cooldownMs: Long = 1200L,
     private val onShake: () -> Unit

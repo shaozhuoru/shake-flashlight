@@ -1,7 +1,7 @@
 # ShakeFlashlight 摇一摇手电筒
 
-**Shake your phone left-right 5 times quickly to turn the flashlight on; shake 5 times again to turn it off. Works with the screen on or off.**
-快速左右摇五下手机打开手电筒，再摇五下关闭。亮屏、黑屏状态下均可使用。
+**Shake your phone left-right 3 times quickly to turn the flashlight on; shake 3 times again to turn it off. Works with the screen on or off.**
+快速左右摇三下手机打开手电筒，再摇三下关闭。亮屏、黑屏状态下均可使用。
 
 ---
 
@@ -33,7 +33,7 @@ No Android development environment needed on your machine:
 2. Open the app, tap **Enable shake flashlight**, allow the notification permission
 3. Tap **Ignore battery optimization** → Allow
 4. **Required on MIUI**: tap **MIUI autostart settings** and allow autostart; also set the app's battery saver policy to **No restrictions** (Settings → Apps → ShakeFlashlight)
-5. Use: with screen on or off, shake left-right 5 times quickly → flashlight on; 5 times again → off. The notification has a **Stop** action to disable everything.
+5. Use: with screen on or off, shake left-right 3 times quickly → flashlight on; 3 times again → off. The notification has a **Stop** action to disable everything.
 
 ### Usage notes & FAQ
 
@@ -43,12 +43,12 @@ No Android development environment needed on your machine:
 | Toggle fails | The camera app may be holding the torch; close it and retry |
 | Too sensitive | Raise `peakThreshold` (default 3.5) or `directionRatio` (default 0.4) in `ShakeDetector.kt` |
 | Too hard to trigger | Lower `peakThreshold` (try 3.0), then push to rebuild |
-| Change how many shakes | `requiredShakes` in `ShakeDetector.kt` (default 5) |
+| Change how many shakes | `requiredShakes` in `ShakeDetector.kt` (default 3) |
 
 ### Battery & technical notes
 
 - A foreground service holds a partial wake lock so the accelerometer keeps delivering events with the screen off; expect a small battery cost (roughly 1–3% per hour)
-- Detection algorithm: oscillation counting on the accelerometer magnitude's deviation from gravity (~9.81 m/s²) with hysteresis — native-shake-style peak/trough alternation; a pose-stability gate rejects flips (gravity direction sweeping >50° within the shake window); a final directional energy check (X-axis ≥ 40%) filters pure vertical/fore-aft motion
+- Detection algorithm: oscillation counting on the accelerometer magnitude's deviation from gravity (~9.81 m/s²) with hysteresis — native-shake-style peak/trough alternation with a tight 250ms rhythm window (adjacent peaks must be ≤250ms apart, so walking cadence never chains); a pose-stability gate rejects flips (gravity direction sweeping >50° within the shake window); a final directional energy check (X-axis ≥ 40%) filters pure vertical/fore-aft motion
 - `minSdk 26` (Android 8.0) / `targetSdk 34`; foreground service type `specialUse`
 - Key files: `ShakeDetector.kt` (gesture logic), `TorchController.kt` (torch), `ShakeService.kt` (service + wake lock + auto-off), `MainActivity.kt` (UI + permissions + language), `LocaleHelper.kt` (in-app locale), `BootReceiver.kt` (boot restore)
 - The APK is debug-signed and intended for personal use; the app has **no internet permission** and stores no data
@@ -83,7 +83,7 @@ No Android development environment needed on your machine:
 2. 打开应用 → 点 **「开启摇一摇手电筒」** → 允许通知权限
 3. 点 **「忽略电池优化」** → 允许
 4. **小米必做**：点 **「小米自启动设置」** 允许自启动；另建议到 设置 → 应用管理 → 本应用 → 省电策略设为**无限制**
-5. 使用：亮屏或黑屏下快速左右摇五下 → 开手电筒；再摇五下 → 关。通知栏有**停止**按钮可关闭全部功能
+5. 使用：亮屏或黑屏下快速左右摇三下 → 开手电筒；再摇三下 → 关。通知栏有**停止**按钮可关闭全部功能
 
 ### 常见问题
 
@@ -93,12 +93,12 @@ No Android development environment needed on your machine:
 | 切换失败 | 手电筒可能正被相机占用，关闭相机后重试 |
 | 误触较多 | 调大 `ShakeDetector.kt` 中 `peakThreshold`（默认 3.5）或 `directionRatio`（默认 0.4） |
 | 摇不动没反应 | 调小 `peakThreshold`（可试 3.0），改后重新 push 编译 |
-| 想改摇几下触发 | `ShakeDetector.kt` 中 `requiredShakes`（默认 5） |
+| 想改摇几下触发 | `ShakeDetector.kt` 中 `requiredShakes`（默认 3） |
 
 ### 电池消耗与技术说明
 
 - 为在黑屏下持续监听加速度计，应用持有局部唤醒锁；实测一般每小时增加约 1~3% 电量，不需要时点通知栏"停止"
-- 检测算法：对加速度合向量幅值围绕重力量（9.81）的偏离做带滞回峰谷交替计数（原生 shake 手势通行实现）；姿态稳定闸门拦截翻转（窗口内重力方向扫过 >50° 即清零）；凑满次数后做方向能量弱校验（X 轴占比 ≥40%）过滤上下/前后晃
+- 检测算法：对加速度合向量幅值围绕重力量（9.81）的偏离做带滞回峰谷交替计数（原生 shake 手势通行实现），节奏窗口很紧：相邻峰谷间隔 ≤250ms 才连续计数，走路步频（约 400~600ms）天然串不起来；姿态稳定闸门拦截翻转（窗口内重力方向扫过 >50° 即清零）；凑满次数后做方向能量弱校验（X 轴占比 ≥40%）过滤上下/前后晃
 - `minSdk 26`（Android 8.0）/ `targetSdk 34`；前台服务类型 `specialUse`
 - 关键文件：`ShakeDetector.kt`（手势逻辑）、`TorchController.kt`（手电筒）、`ShakeService.kt`（服务+唤醒锁+自动关）、`MainActivity.kt`（界面+权限+语言）、`LocaleHelper.kt`（应用内语言）、`BootReceiver.kt`（开机恢复）
 - APK 为 debug 签名、供个人使用；应用**无网络权限**、不存储任何数据
