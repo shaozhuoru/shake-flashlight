@@ -48,7 +48,7 @@ No Android development environment needed on your machine:
 ### Battery & technical notes
 
 - A foreground service holds a partial wake lock so the accelerometer keeps delivering events with the screen off; expect a small battery cost (roughly 1–3% per hour)
-- Detection algorithm: oscillation counting on the accelerometer magnitude's deviation from gravity (~9.81 m/s²) with hysteresis — native-shake-style peak/trough alternation with a tight 250ms rhythm window (adjacent peaks must be ≤250ms apart, so walking cadence never chains); a pose-stability gate rejects flips (gravity direction sweeping >50° within the shake window); a final directional energy check (X-axis ≥ 40%) filters pure vertical/fore-aft motion
+- Detection algorithm: oscillation counting on the accelerometer magnitude's deviation from gravity (~9.81 m/s²) with hysteresis — native-shake-style peak/trough alternation with a tight 350ms rhythm window (adjacent peaks must be ≤350ms apart, so walking cadence never chains); a pose-stability gate anchored to a slow-following reference (~1s) rejects sustained flips (orientation sweeping >60° away from the settled pose pauses counting); a final directional energy check (X-axis ≥ 40%) filters pure vertical/fore-aft motion
 - `minSdk 26` (Android 8.0) / `targetSdk 34`; foreground service type `specialUse`
 - Key files: `ShakeDetector.kt` (gesture logic), `TorchController.kt` (torch), `ShakeService.kt` (service + wake lock + auto-off), `MainActivity.kt` (UI + permissions + language), `LocaleHelper.kt` (in-app locale), `BootReceiver.kt` (boot restore)
 - The APK is debug-signed and intended for personal use; the app has **no internet permission** and stores no data
@@ -98,7 +98,7 @@ No Android development environment needed on your machine:
 ### 电池消耗与技术说明
 
 - 为在黑屏下持续监听加速度计，应用持有局部唤醒锁；实测一般每小时增加约 1~3% 电量，不需要时点通知栏"停止"
-- 检测算法：对加速度合向量幅值围绕重力量（9.81）的偏离做带滞回峰谷交替计数（原生 shake 手势通行实现），节奏窗口很紧：相邻峰谷间隔 ≤250ms 才连续计数，走路步频（约 400~600ms）天然串不起来；姿态稳定闸门拦截翻转（窗口内重力方向扫过 >50° 即清零）；凑满次数后做方向能量弱校验（X 轴占比 ≥40%）过滤上下/前后晃
+- 检测算法：对加速度合向量幅值围绕重力量（9.81）的偏离做带滞回峰谷交替计数（原生 shake 手势通行实现），节奏窗口很紧：相邻峰谷间隔 ≤350ms 才连续计数，走路步频（约 400~600ms）天然串不起来；姿态稳定闸门拦截翻转（相对慢速跟随的姿态基准偏转 >60° 即清零并暂停计数，直到姿态回稳）；凑满次数后做方向能量弱校验（X 轴占比 ≥40%）过滤上下/前后晃
 - `minSdk 26`（Android 8.0）/ `targetSdk 34`；前台服务类型 `specialUse`
 - 关键文件：`ShakeDetector.kt`（手势逻辑）、`TorchController.kt`（手电筒）、`ShakeService.kt`（服务+唤醒锁+自动关）、`MainActivity.kt`（界面+权限+语言）、`LocaleHelper.kt`（应用内语言）、`BootReceiver.kt`（开机恢复）
 - APK 为 debug 签名、供个人使用；应用**无网络权限**、不存储任何数据

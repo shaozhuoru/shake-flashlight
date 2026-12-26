@@ -16,8 +16,10 @@ import kotlin.math.sqrt
  * 2. 节奏要求：相邻峰谷间隔在 [minGapMs]~[maxGapMs] 毫秒之间，
  *    连续 [requiredShakes] 次才触发。走路/口袋/单次磕碰是单峰或小幅，
  *    都凑不齐"交替+紧凑节奏"，天然不误触。
- * 3. 姿态稳定闸门：振荡窗口内重力方向相对窗口起点偏转超过约 50°
- *    即判定为翻转/翻搅并清零计数（原地晃手腕姿态小幅来回摆，不受影响）。
+ * 3. 姿态稳定闸门：维护一个慢速跟随的姿态基准（时间常数约 1 秒），
+ *    当前重力方向相对该基准偏转超过约 60° 即判定为翻转扫动，
+ *    清零计数并暂停计数直至姿态回稳。慢基准跟不上翻转的持续扫动，
+ *    但能跟上原地晃手腕的平均姿态，小幅来回摆不受影响。
  * 4. 方向弱校验（仅在凑满次数时做一次，不做实时闸门）：统计本次振荡
  *    窗口内线性加速度（扣除重力）的能量分布，左右分量（X 轴）能量占比
  *    不低于 [directionRatio] 才放行，过滤纯上下/前后晃。
@@ -31,7 +33,7 @@ class ShakeDetector(
     private val peakThreshold: Float = 3.5f,
     private val directionRatio: Float = 0.4f,
     private val requiredShakes: Int = 3,
-    private val maxGapMs: Long = 250L,
+    private val maxGapMs: Long = 350L,
     private val minGapMs: Long = 60L,
     private val cooldownMs: Long = 1200L,
     private val onShake: () -> Unit
@@ -40,14 +42,17 @@ class ShakeDetector(
     private val gravityMagnitude = 9.80665f
 
     /**
-     * 姿态稳定闸门：振荡窗口内重力方向相对窗口起点最大偏转不得超过
-     * [maxTiltCos]（约 50°）。原地晃手腕姿态只小幅来回摆，能通过；
-     * 翻转/翻搅会让重力方向扫过几十度以上，被拦截。
+     * 姿态稳定闸门：当前重力方向相对慢速跟随的姿态基准偏转不得超过
+     * [maxTiltCos]（约 60°）。翻转扫动是持续的方向变化，慢基准
+     * （时间常数约 1 秒）跟不上，偏转会迅速超限而被拦截；原地晃手腕
+     * 的平均姿态能被基准跟上，小幅来回摆不触发。
      */
-    private val maxTiltCos = 0.64f
-    private var windowGx = 0f
-    private var windowGy = 0f
-    private var windowGz = 0f
+    private val maxTiltCos = 0.5f
+    private val poseAlpha = 0.02f
+    private var poseGx = 0f
+    private var poseGy = 0f
+    private var poseGz = 0f
+    private var poseReady = false
 
     // 重力估计值（优先来自重力传感器，否则低通滤波）
     private var gx = 0f
@@ -78,16 +83,6 @@ class ShakeDetector(
     fun onAccelerationChanged(x: Float, y: Float, z: Float, eventTimeMs: Long) {
         if (eventTimeMs < cooldownUntil) return
 
-        // 姿态稳定闸门：窗口进行中检查重力方向偏转
-        if (streak > 0 && gravityReady) {
-            val n1 = sqrt(windowGx * windowGx + windowGy * windowGy + windowGz * windowGz)
-            val n2 = sqrt(gx * gx + gy * gy + gz * gz)
-            if (n1 > 0.1f && n2 > 0.1f) {
-                val cos = (windowGx * gx + windowGy * gy + windowGz * gz) / (n1 * n2)
-                if (cos < maxTiltCos) resetWindow()
-            }
-        }
-
         // 无重力传感器时，用低通滤波估计重力方向
         if (!gravityFromSensor) {
             when {
@@ -99,6 +94,28 @@ class ShakeDetector(
                     gx += 0.1f * (x - gx)
                     gy += 0.1f * (y - gy)
                     gz += 0.1f * (z - gz)
+                }
+            }
+        }
+
+        // 姿态稳定闸门：重力方向相对慢速跟随的姿态基准偏转过大 →
+        // 判定为翻转扫动，清零计数并暂停计数（姿态回稳后自动恢复）
+        if (gravityReady) {
+            if (!poseReady) {
+                poseGx = gx; poseGy = gy; poseGz = gz
+                poseReady = true
+            } else {
+                poseGx += poseAlpha * (gx - poseGx)
+                poseGy += poseAlpha * (gy - poseGy)
+                poseGz += poseAlpha * (gz - poseGz)
+                val n1 = sqrt(poseGx * poseGx + poseGy * poseGy + poseGz * poseGz)
+                val n2 = sqrt(gx * gx + gy * gy + gz * gz)
+                if (n1 > 0.1f && n2 > 0.1f) {
+                    val cos = (poseGx * gx + poseGy * gy + poseGz * gz) / (n1 * n2)
+                    if (cos < maxTiltCos) {
+                        resetWindow()
+                        return
+                    }
                 }
             }
         }
@@ -130,12 +147,6 @@ class ShakeDetector(
         streak = if (streak > 0 && gap <= maxGapMs) streak + 1 else 1
         lastSign = sign
         lastCountAt = eventTimeMs
-        if (streak == 1 && gravityReady) {
-            // 新窗口起点：记录当前重力方向作为姿态基准
-            windowGx = gx
-            windowGy = gy
-            windowGz = gz
-        }
 
         if (streak >= requiredShakes) {
             // 凑满次数：做一次方向弱校验后触发
@@ -162,6 +173,7 @@ class ShakeDetector(
     fun reset() {
         gravityReady = false
         gravityFromSensor = false
+        poseReady = false
         cooldownUntil = 0L
         resetWindow()
     }
