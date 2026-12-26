@@ -27,19 +27,19 @@ import kotlin.math.sqrt
  * 误触源对照：
  * - 沿手机平面上下切动：Y 轴能量主导，X 占比不足 → 方向校验拒绝
  * - 敲台面：垂直冲量，X 轴无脉冲 → 不触发
- * - 口袋插入/拔出：力度门槛已提至 15 m/s²（约 1.5g），布料缓冲后
+ * - 口袋插入/拔出：力度门槛已提至 18 m/s²（约 1.8g），布料缓冲后
  *   的拉力脉冲达不到；袋口磕碰类单帧尖峰又被时长过滤挡掉 → 不触发
  * - 走路：横向摆幅低；步频（约 500ms/步）凑不进窗口
  * - 拿起/放下/随手摆弄：动作缓而弱，脉冲到不了阈值
  * - 翻转/翻搅：朝向扫过保护拒绝
  *
- * 调节：切不动没反应 → 调小 pulseThreshold（试 12.0）、放宽
+ * 调节：切不动没反应 → 调小 pulseThreshold（试 14.0）、放宽
  * pulseMinMs（试 30）或 directionRatio（试 0.4），或调大 windowMs
  * （试 700）；太灵敏 → 调大 pulseThreshold / pulseMinMs /
  * directionRatio 或调小 windowMs。
  */
 class ShakeDetector(
-    private val pulseThreshold: Float = 15.0f,
+    private val pulseThreshold: Float = 18.0f,
     private val requiredBeats: Int = 3,
     private val windowMs: Long = 500L,
     private val pulseMinMs: Long = 50L,
