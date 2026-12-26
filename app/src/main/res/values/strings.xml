@@ -8,7 +8,7 @@
     <string name="action_autostart">MIUI autostart settings</string>
     <string name="action_battery">Ignore battery optimization</string>
     <string name="guide">Instructions:\n1. Tap \"Enable shake flashlight\" above\n2. Allow the notification permission when prompted\n3. Recommended: tap the two buttons below to allow autostart and ignore battery optimization (required on MIUI, otherwise the background service gets killed)\n4. Then, with the screen on or off, shake the phone left-right 3 times quickly to turn the flashlight on, and shake 3 times again to turn it off\n5. Forgot to turn it off? It switches off automatically after 5 minutes</string>
-    <string name="battery_note">Note: this app keeps a foreground service listening for shakes, which uses a small amount of battery. Sensitivity can be tuned in ShakeDetector.kt (peakThreshold).</string>
+    <string name="battery_note">Note: this app keeps a foreground service listening for shakes, which uses a small amount of battery. Sensitivity can be tuned in ShakeDetector.kt (swingThreshold / maxSwingMs).</string>
     <string name="toast_started">Enabled! Try shaking left-right 3 times quickly</string>
     <string name="toast_stopped">Stopped</string>
     <string name="toast_permission_needed">Notification permission is needed to show the background status</string>
