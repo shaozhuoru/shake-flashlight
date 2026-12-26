@@ -4,35 +4,38 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * 摇晃检测器：识别"快速左右摇三下"手势（局部极值计数，接近原生手感）。
+ * 摇晃检测器：识别"快速左右摇三下"手势。
  *
- * 只响应手机"左右"方向（X 轴）的往复晃动：
- * 1. 扣除重力得到线性加速度（优先重力传感器，无则低通滤波估计）
- * 2. 对左右分量 lx 做**局部极值计数**：信号由升转降（波峰）或由降转升（波谷）
- *    即记一次"摇动"，只要该极值幅度超过 [threshold] 且当时左右分量占总
- *    线性加速度比例不低于 [dominance]。连续温和的振荡也能逐峰数清，
- *    不要求"冲高后跌回低电平"，因此轻摇、连摇都灵敏顺滑；
- *    前后/上下晃的左右分量极值小或占比低，天然被过滤。
- * 3. 极值符号必须交替（波峰→波谷→波峰…），同向漂移/单向撞动不计数
- * 4. 旋转闸门：重力方向突变（手机正在翻转/转动）时立即取消当前计数
- * 5. 相邻摇动间隔在 [maxGapMs] 毫秒以内，凑满 [requiredShakes] 次触发回调，
- *    触发后进入 [cooldownMs] 毫秒冷却期
+ * 算法参考原生 shake 手势的通行实现：对加速度计合向量幅值围绕重力量
+ * （约 9.81 m/s²）的偏离量做带滞回的振荡计数，而非单向冲量计数。
  *
- * 灵敏度调整：嫌误触多就调大 threshold / dominance；摇不动就调小 threshold。
+ * 1. 幅值振荡计数：d = |a| - 9.81。d 冲高越过 +[peakThreshold] 记一个
+ *    "正峰"，跌穿 -[peakThreshold] 记一个"负谷"，两者天然交替。
+ *    连续温和的原地振荡（含手腕转动）也能逐峰数清——不依赖手机姿态不变，
+ *    平移和原地晃同样有效。
+ * 2. 节奏要求：相邻峰谷间隔在 [minGapMs]~[maxGapMs] 毫秒之间，
+ *    连续 [requiredShakes] 次才触发。走路/口袋/单次磕碰是单峰或小幅，
+ *    翻转是一次性大瞬态，都凑不齐"交替+紧凑节奏"，天然不误触。
+ * 3. 方向弱校验（仅在凑满次数时做一次，不做实时闸门）：统计本次振荡
+ *    窗口内线性加速度（扣除重力）的能量分布，左右分量（X 轴）能量占比
+ *    不低于 [directionRatio] 才放行，过滤纯上下/前后晃。
+ *    用"能量占比"而非瞬时占比，原地转动的切向加速度同样落在 X 轴上。
+ * 4. 触发后进入 [cooldownMs] 毫秒冷却期。
+ *
+ * 灵敏度调整：嫌灵敏调大 peakThreshold / directionRatio；
+ * 摇不动调小 peakThreshold。
  */
 class ShakeDetector(
-    private val threshold: Float = 6.5f,
-    private val dominance: Float = 0.7f,
+    private val peakThreshold: Float = 2.5f,
+    private val directionRatio: Float = 0.4f,
     private val requiredShakes: Int = 3,
-    private val maxGapMs: Long = 900L,
+    private val maxGapMs: Long = 700L,
+    private val minGapMs: Long = 60L,
     private val cooldownMs: Long = 1200L,
     private val onShake: () -> Unit
 ) {
-    /** 重力方向相邻两次采样夹角余弦低于此值视为"正在旋转" */
-    private val rotationCosGate = 0.99f
-
-    /** 两次计数之间的最小间隔，滤除噪声抖动产生的假极值 */
-    private val minSwingGapMs = 80L
+    /** 静止时合加速度 ≈ 当地重力加速度 */
+    private val gravityMagnitude = 9.80665f
 
     // 重力估计值（优先来自重力传感器，否则低通滤波）
     private var gx = 0f
@@ -41,32 +44,18 @@ class ShakeDetector(
     private var gravityReady = false
     private var gravityFromSensor = false
 
-    // 局部极值追踪
-    private var prevLx = 0f
-    private var prevDominant = false
-    private var prevIncreasing = false
-    private var prevInitialized = false
-
-    private var lastShakeAt = 0L
-    private var lastCountAt = 0L
-    private var streak = 0
+    // 振荡计数状态
     private var lastSign = 0
+    private var streak = 0
+    private var lastCountAt = 0L
     private var cooldownUntil = 0L
+
+    // 本次振荡窗口内线性加速度的能量累积（方向弱校验用）
+    private var sumAbsX = 0f
+    private var sumAbsYZ = 0f
 
     /** 重力传感器数据（可选；无该传感器时自动使用低通滤波） */
     fun onGravityChanged(x: Float, y: Float, z: Float) {
-        if (gravityReady) {
-            // 旋转闸门：重力方向突变 => 手机正在翻转/转动，取消当前计数
-            val n1 = sqrt(gx * gx + gy * gy + gz * gz)
-            val n2 = sqrt(x * x + y * y + z * z)
-            if (n1 > 0.1f && n2 > 0.1f) {
-                val cos = (gx * x + gy * y + gz * z) / (n1 * n2)
-                if (cos < rotationCosGate) {
-                    streak = 0
-                    lastSign = 0
-                }
-            }
-        }
         gx = x
         gy = y
         gz = z
@@ -85,59 +74,67 @@ class ShakeDetector(
                     gravityReady = true
                 }
                 else -> {
-                    gx += 0.15f * (x - gx)
-                    gy += 0.15f * (y - gy)
-                    gz += 0.15f * (z - gz)
+                    gx += 0.1f * (x - gx)
+                    gy += 0.1f * (y - gy)
+                    gz += 0.1f * (z - gz)
                 }
             }
         }
-        if (!gravityReady) return
 
-        // 线性加速度 = 原始读数 - 重力
-        val lx = x - gx
-        val ly = y - gy
-        val lz = z - gz
-        val linMag = sqrt(lx * lx + ly * ly + lz * lz)
-        val dominant = abs(lx) >= dominance * linMag
-
-        if (prevInitialized) {
-            val increasing = lx > prevLx
-            if (increasing != prevIncreasing) {
-                // prevLx 是一个局部极值点（波峰或波谷）= 一次摇动
-                val amp = abs(prevLx)
-                if (amp >= threshold && prevDominant &&
-                    eventTimeMs - lastCountAt >= minSwingGapMs
-                ) {
-                    val sign = if (prevLx > 0) 1 else -1
-                    if (sign != lastSign) {
-                        lastSign = sign
-                        lastCountAt = eventTimeMs
-                        streak =
-                            if (eventTimeMs - lastShakeAt <= maxGapMs) streak + 1 else 1
-                        lastShakeAt = eventTimeMs
-                        if (streak >= requiredShakes) {
-                            streak = 0
-                            cooldownUntil = eventTimeMs + cooldownMs
-                            onShake()
-                        }
-                    }
-                }
-            }
-            prevIncreasing = increasing
+        // 线性加速度（扣重力），累积方向能量
+        if (gravityReady) {
+            val lx = x - gx
+            val ly = y - gy
+            val lz = z - gz
+            sumAbsX += abs(lx)
+            sumAbsYZ += abs(ly) + abs(lz)
         }
 
-        prevLx = lx
-        prevDominant = dominant
-        prevInitialized = true
+        // 幅值围绕重力量的偏离：正峰 / 负谷交替计数
+        val magnitude = sqrt(x * x + y * y + z * z)
+        val deviation = magnitude - gravityMagnitude
+
+        val sign = when {
+            deviation > peakThreshold -> 1
+            deviation < -peakThreshold -> -1
+            else -> 0
+        }
+        if (sign == 0 || sign == lastSign) return
+
+        // 峰谷事件（符号天然交替）
+        val gap = eventTimeMs - lastCountAt
+        if (gap < minGapMs) return
+
+        streak = if (streak > 0 && gap <= maxGapMs) streak + 1 else 1
+        lastSign = sign
+        lastCountAt = eventTimeMs
+
+        if (streak >= requiredShakes) {
+            // 凑满次数：做一次方向弱校验后触发
+            val directionOk = sumAbsYZ <= 0f ||
+                sumAbsX >= directionRatio * sumAbsYZ
+            resetWindow()
+            if (directionOk) {
+                cooldownUntil = eventTimeMs + cooldownMs
+                onShake()
+            }
+        }
     }
 
-    /** 服务重启等场景下清空状态 */
-    fun reset() {
-        prevInitialized = false
-        lastShakeAt = 0L
-        lastCountAt = 0L
-        streak = 0
+    /** 清空一次振荡窗口的计数状态（触发后或节奏中断后） */
+    private fun resetWindow() {
         lastSign = 0
+        streak = 0
+        lastCountAt = 0L
+        sumAbsX = 0f
+        sumAbsYZ = 0f
+    }
+
+    /** 服务重启等场景下清空全部状态 */
+    fun reset() {
+        gravityReady = false
+        gravityFromSensor = false
         cooldownUntil = 0L
+        resetWindow()
     }
 }
