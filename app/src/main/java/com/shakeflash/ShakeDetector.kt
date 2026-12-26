@@ -12,7 +12,9 @@ import kotlin.math.sqrt
  * 原理——X 轴（左右轴）脉冲 + 方向能量优势双重校验：
  * - 每帧计算线性加速度 lx = x - 重力X 分量（重力传感器扣除）。
  *   每一次发力（甩出去 / 刹车回）形成一个 |lx| 超过 [pulseThreshold]
- *   的脉冲。一下"切"包含两个脉冲，左右切两下按折返计数得到
+ *   且持续不少于 [pulseMinMs] 毫秒的脉冲（手腕惯性决定真实发力的
+ *   脉冲通常持续 80~200ms；袋口磕碰、撞击类单帧尖峰被时长过滤
+ *   挡掉）。一下"切"包含两个脉冲，左右切两下按折返计数得到
  *   [requiredBeats] 拍，须在 [windowMs] 毫秒内凑满。
  * - 方向能量优势校验（触发前最后一关）：统计整个序列内三个轴的
  *   线性加速度能量，要求 X 轴能量 ≥ [directionRatio] ×（Y+Z 轴
@@ -25,20 +27,22 @@ import kotlin.math.sqrt
  * 误触源对照：
  * - 沿手机平面上下切动：Y 轴能量主导，X 占比不足 → 方向校验拒绝
  * - 敲台面：垂直冲量，X 轴无脉冲 → 不触发
- * - 口袋插入/拔出：布料吸收拉力、脉冲幅度到不了高门槛；掏摸
- *   动作节奏也慢于 500ms 窗口 → 不触发
+ * - 口袋插入/拔出：力度门槛已提至 10 m/s²（约 1g），布料缓冲后
+ *   的拉力脉冲达不到；袋口磕碰类单帧尖峰又被时长过滤挡掉 → 不触发
  * - 走路：横向摆幅低；步频（约 500ms/步）凑不进窗口
  * - 拿起/放下/随手摆弄：动作缓而弱，脉冲到不了阈值
  * - 翻转/翻搅：朝向扫过保护拒绝
  *
- * 调节：切不动没反应 → 调小 pulseThreshold（试 4.5~5.0）或
- * directionRatio（试 0.4），或调大 windowMs（试 700）；太灵敏 →
- * 调大 pulseThreshold（试 8）/ directionRatio 或调小 windowMs。
+ * 调节：切不动没反应 → 调小 pulseThreshold（试 8.0）、放宽
+ * pulseMinMs（试 30）或 directionRatio（试 0.4），或调大 windowMs
+ * （试 700）；太灵敏 → 调大 pulseThreshold / pulseMinMs /
+ * directionRatio 或调小 windowMs。
  */
 class ShakeDetector(
-    private val pulseThreshold: Float = 6.0f,
+    private val pulseThreshold: Float = 10.0f,
     private val requiredBeats: Int = 3,
     private val windowMs: Long = 500L,
+    private val pulseMinMs: Long = 50L,
     private val directionRatio: Float = 0.6f,
     private val maxOrientationCos: Float = 0.34f,
     private val cooldownMs: Long = 1200L,
@@ -54,6 +58,7 @@ class ShakeDetector(
     // X 轴脉冲状态机
     private var pulseSign = 0      // 0=空闲，±1=脉冲进行中
     private var pulsePeak = 0f
+    private var pulseStartAt = 0L  // 当前脉冲起始时刻（时长过滤用）
 
     // 拍计数
     private var beats = 0          // 当前序列已计的拍数
@@ -114,18 +119,24 @@ class ShakeDetector(
             if (lx > pulseThreshold) {
                 pulseSign = 1
                 pulsePeak = lx
+                pulseStartAt = eventTimeMs
             } else if (lx < -pulseThreshold) {
                 pulseSign = -1
                 pulsePeak = -lx
+                pulseStartAt = eventTimeMs
             }
         } else {
             val sameSide = lx * pulseSign > 0f
             if (sameSide && abs(lx) > pulsePeak) pulsePeak = abs(lx)
             if (!sameSide || abs(lx) < pulseThreshold * 0.4f) {
                 val sign = pulseSign
+                val startedAt = pulseStartAt
                 pulseSign = 0
                 pulsePeak = 0f
-                onPulseComplete(sign, eventTimeMs, lx, ly, lz)
+                // 时长过滤：单帧撞击尖峰（磕碰、袋口撞击等）不计拍
+                if (eventTimeMs - startedAt >= pulseMinMs) {
+                    onPulseComplete(sign, eventTimeMs, lx, ly, lz)
+                }
             }
         }
     }
@@ -204,6 +215,7 @@ class ShakeDetector(
         cooldownUntil = 0L
         pulseSign = 0
         pulsePeak = 0f
+        pulseStartAt = 0L
         resetSequence()
     }
 }
