@@ -4,39 +4,40 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * 摇晃手势检测器（v3.2，手腕"左右切动"专用）。
+ * 摇晃手势检测器（v3.3，手腕"左右切动"专用）。
  *
- * 目标手势：竖屏持机，手腕像切菜一样快速左右切动两下
- * （轻快利落，半秒内完成）。
+ * 目标手势：竖屏持机，手腕像切菜一样沿手机平面**左右侧边方向**
+ * 快速切动两下（轻快利落，半秒内完成）。
  *
- * 原理——只看"左右轴"（设备 X 轴）的线性加速度脉冲：
+ * 原理——X 轴（左右轴）脉冲 + 方向能量优势双重校验：
  * - 每帧计算线性加速度 lx = x - 重力X 分量（重力传感器扣除）。
- *   左右切动的发力全部落在这个轴上；敲台面、走路、拿放手机
- *   主要是垂直轴动作，X 轴分量很小，天然被排除。
- * - 每一次发力（甩出去 / 刹回来）形成一个 |lx| 超过 [pulseThreshold]
- *   的脉冲。一下"切"包含两个脉冲（加速去 + 刹车回），左右切两下
- *   产生"正-负-负-正"的脉冲序列，按折返计数得到 3 拍。
- * - [windowMs] 毫秒内凑满 [requiredBeats] 个交替拍即触发；
- *   只切一下只有 2 拍，不会触发。
+ *   每一次发力（甩出去 / 刹车回）形成一个 |lx| 超过 [pulseThreshold]
+ *   的脉冲。一下"切"包含两个脉冲，左右切两下按折返计数得到
+ *   [requiredBeats] 拍，须在 [windowMs] 毫秒内凑满。
+ * - 方向能量优势校验（触发前最后一关）：统计整个序列内三个轴的
+ *   线性加速度能量，要求 X 轴能量 ≥ [directionRatio] ×（Y+Z 轴
+ *   合计能量）。左右切动 X 轴占绝对主导；沿手机平面上下切动、
+ *   带手腕转动的动作 Y/Z 能量占优，会被拒绝。
  * - 翻转保护：第一拍时记录重力方向，后续拍朝向扫过超过约 70°
- *   （cos < [maxOrientationCos]）即作废序列。正常左右切的手腕
- *   转角远小于 70°；翻转/翻搅会让朝向大幅扫过。
+ *   （cos < [maxOrientationCos]）即作废序列。
  * - 触发后进入 [cooldownMs] 毫秒冷却期。
  *
  * 误触源对照：
- * - 拍台面：敲击是垂直冲量，X 轴无脉冲 → 不触发
- * - 走路/口袋：横向摆动幅度约 0.5~1.5，低于阈值 2.5；且步频
- *   （约 500ms/步）凑不进 700ms 窗口的 3 拍
- * - 拿起/放下/随手摆弄：动作缓而弱，X 轴脉冲到不了阈值
+ * - 沿手机平面上下切动：Y 轴能量主导，X 占比不足 → 方向校验拒绝
+ * - 敲台面：垂直冲量，X 轴无脉冲 → 不触发
+ * - 走路/口袋：横向摆幅低于阈值；步频也凑不进窗口
+ * - 拿起/放下/随手摆弄：动作缓而弱，脉冲到不了阈值
  * - 翻转/翻搅：朝向扫过保护拒绝
  *
- * 调节：切不动没反应 → 调小 pulseThreshold（试 2.0）或调大
- * windowMs（试 900）；太灵敏 → 调大 pulseThreshold（试 3.5）。
+ * 调节：切不动没反应 → 调小 pulseThreshold（试 2.5）或 directionRatio
+ * （试 0.4），或调大 windowMs（试 900）；太灵敏 → 调大 pulseThreshold
+ * / directionRatio 或调小 windowMs。
  */
 class ShakeDetector(
-    private val pulseThreshold: Float = 2.5f,
+    private val pulseThreshold: Float = 3.5f,
     private val requiredBeats: Int = 3,
-    private val windowMs: Long = 700L,
+    private val windowMs: Long = 600L,
+    private val directionRatio: Float = 0.6f,
     private val maxOrientationCos: Float = 0.34f,
     private val cooldownMs: Long = 1200L,
     private val onShake: () -> Unit
@@ -61,6 +62,11 @@ class ShakeDetector(
     private var refGz = 0f
     private var refReady = false
     private var cooldownUntil = 0L
+
+    // 序列内三轴线性加速度能量累积（方向优势校验用）
+    private var sumAbsX = 0f
+    private var sumAbsY = 0f
+    private var sumAbsZ = 0f
 
     /** 重力传感器数据（可选；无该传感器时自动使用低通滤波） */
     fun onGravityChanged(x: Float, y: Float, z: Float) {
@@ -89,8 +95,17 @@ class ShakeDetector(
             }
         }
 
-        // 左右轴（X）线性加速度（扣重力）
+        // 线性加速度（扣重力）
         val lx = if (gravityReady) x - gx else 0f
+        val ly = if (gravityReady) y - gy else 0f
+        val lz = if (gravityReady) z - gz else 0f
+
+        // 序列进行中累积三轴能量（方向优势校验用）
+        if (beats > 0 && gravityReady) {
+            sumAbsX += abs(lx)
+            sumAbsY += abs(ly)
+            sumAbsZ += abs(lz)
+        }
 
         // X 轴脉冲状态机：超过阈值开始/跟踪一个脉冲，回落或换向即结束
         if (pulseSign == 0) {
@@ -108,13 +123,19 @@ class ShakeDetector(
                 val sign = pulseSign
                 pulseSign = 0
                 pulsePeak = 0f
-                onPulseComplete(sign, eventTimeMs)
+                onPulseComplete(sign, eventTimeMs, lx, ly, lz)
             }
         }
     }
 
     /** 一个 X 轴脉冲结束：折返判定与拍计数 */
-    private fun onPulseComplete(sign: Int, eventTimeMs: Long) {
+    private fun onPulseComplete(
+        sign: Int,
+        eventTimeMs: Long,
+        lx: Float,
+        ly: Float,
+        lz: Float
+    ) {
         if (beats == 0 || eventTimeMs - firstBeatAt > windowMs) {
             // 第一拍（或上一序列已超时）：开新序列
             startSequence(sign, eventTimeMs)
@@ -141,9 +162,15 @@ class ShakeDetector(
         beats++
         lastBeatSign = sign
         if (beats >= requiredBeats) {
-            cooldownUntil = eventTimeMs + cooldownMs
+            // 方向优势校验：X 轴能量须占绝对主导（左右切动特征）
+            val sumYZ = sumAbsY + sumAbsZ
+            val directionOk = sumYZ <= 0f ||
+                sumAbsX >= directionRatio * sumYZ
             resetSequence()
-            onShake()
+            if (directionOk) {
+                cooldownUntil = eventTimeMs + cooldownMs
+                onShake()
+            }
         }
     }
 
@@ -157,12 +184,15 @@ class ShakeDetector(
         refReady = gravityReady
     }
 
-    /** 清空当前序列（触发或翻转作废后） */
+    /** 清空当前序列（触发或作废后） */
     private fun resetSequence() {
         beats = 0
         firstBeatAt = 0L
         lastBeatSign = 0
         refReady = false
+        sumAbsX = 0f
+        sumAbsY = 0f
+        sumAbsZ = 0f
     }
 
     /** 服务重启等场景下清空全部状态 */

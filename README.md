@@ -14,7 +14,7 @@
 - Audible feedback tone on every toggle (higher pitch = on, lower = off), plus a persistent notification showing the current state
 - **Auto-off protection**: the flashlight switches itself off 5 minutes after being turned on
 - **In-app language selector**: Follow system / Chinese / English
-- **Anti-false-trigger design** (X-axis pulse detection): only a fast left-right double-cut counts — tapping a table, walking, pockets, handling the phone and flips do not trigger it
+- **Anti-false-trigger design** (X-axis pulse + direction-dominance detection): only a fast left-right double-cut counts — tapping a table, walking, up-down cuts, handling the phone and flips do not trigger it
 - Boot auto-restore (requires autostart permission on MIUI)
 - Zero third-party dependencies, pure native Kotlin
 
@@ -41,14 +41,14 @@ No Android development environment needed on your machine:
 |---|---|
 | Nothing happens with screen off | Check autostart allowed and battery policy = No restrictions; on some MIUI versions lock the app in Recents |
 | Toggle fails | The camera app may be holding the torch; close it and retry |
-| Too sensitive | Raise `pulseThreshold` (default 2.5) or shrink `windowMs` (default 700ms) in `ShakeDetector.kt` |
-| Too hard to trigger | Lower `pulseThreshold` (try 2.0) or raise `windowMs` (try 900ms), then push to rebuild |
+| Too sensitive | Raise `pulseThreshold` (default 3.5) / `directionRatio` (default 0.6), or shrink `windowMs` (default 600ms) in `ShakeDetector.kt` |
+| Too hard to trigger | Lower `pulseThreshold` (try 2.5) / `directionRatio` (try 0.4), or raise `windowMs` (try 900ms), then push to rebuild |
 | Change how many cuts | `requiredBeats` in `ShakeDetector.kt` (default 3 = a fast left-right double-cut) |
 
 ### Battery & technical notes
 
 - A foreground service holds a partial wake lock so the accelerometer keeps delivering events with the screen off; expect a small battery cost (roughly 1–3% per hour)
-- Detection algorithm (v3.2, wrist left-right-cut detector): watches only the left-right axis (device X) linear-acceleration pulses (`lx = x − gravity`). Each stroke of a cut produces two pulses (push out + brake back), so a fast left-right double-cut yields 3 alternating beats, which trigger within a 700ms window (pulse threshold 2.5 m/s²). Table taps are vertical impulses (no X pulses), walking/pocket sway is too weak and too slow, and a >70° orientation sweep between beats rejects flips
+- Detection algorithm (v3.3, wrist left-right-cut detector): watches the left-right axis (device X) linear-acceleration pulses (`lx = x − gravity`). Each stroke of a cut produces two pulses (push out + brake back), so a fast left-right double-cut yields 3 alternating beats within a 600ms window (pulse threshold 3.5 m/s²); a direction-dominance check (X-axis energy ≥60% of Y+Z combined) rejects up-down cuts and wrist-twist motions; table taps are vertical impulses (no X pulses), walking/pocket sway is too weak and too slow, and a >70° orientation sweep between beats rejects flips
 - `minSdk 26` (Android 8.0) / `targetSdk 34`; foreground service type `specialUse`
 - Key files: `ShakeDetector.kt` (gesture logic), `TorchController.kt` (torch), `ShakeService.kt` (service + wake lock + auto-off), `MainActivity.kt` (UI + permissions + language), `LocaleHelper.kt` (in-app locale), `BootReceiver.kt` (boot restore)
 - The APK is debug-signed and intended for personal use; the app has **no internet permission** and stores no data
@@ -64,7 +64,7 @@ No Android development environment needed on your machine:
 - 切换成功时播放提示音反馈（开灯/关灯音高不同），通知栏实时显示手电筒状态
 - **超时保护**：手电筒点亮超过 5 分钟自动关闭，防止忘关烧屏/耗电
 - **应用内语言切换**：跟随系统 / 中文 / English
-- **防误触设计**（X 轴脉冲检测）：只有快速的左右切动两下才计数——敲台面、走路、口袋、拿放手机、翻转都不会触发
+- **防误触设计**（X 轴脉冲 + 方向能量优势检测）：只有快速的左右切动两下才计数——敲台面、走路、上下切动、口袋、拿放手机、翻转都不会触发
 - 开机自动恢复（需系统允许自启动）
 - 零第三方依赖，纯原生 Kotlin
 
@@ -91,14 +91,14 @@ No Android development environment needed on your machine:
 |---|---|
 | 黑屏后摇不动 | 检查是否允许自启动、电池策略是否"无限制"；部分 MIUI 版本需在最近任务中给应用上锁 |
 | 切换失败 | 手电筒可能正被相机占用，关闭相机后重试 |
-| 误触较多 | 调大 `ShakeDetector.kt` 中 `pulseThreshold`（默认 2.5）或调小 `windowMs`（默认 700ms） |
-| 切动没反应 | 调小 `pulseThreshold`（可试 2.0）或调大 `windowMs`（可试 900ms），改后重新 push 编译 |
+| 误触较多 | 调大 `ShakeDetector.kt` 中 `pulseThreshold`（默认 3.5）/ `directionRatio`（默认 0.6），或调小 `windowMs`（默认 600ms） |
+| 切动没反应 | 调小 `pulseThreshold`（可试 2.5）/ `directionRatio`（可试 0.4），或调大 `windowMs`（可试 900ms），改后重新 push 编译 |
 | 想改切几下触发 | `ShakeDetector.kt` 中 `requiredBeats`（默认 3 = 左右切两下） |
 
 ### 电池消耗与技术说明
 
 - 为在黑屏下持续监听加速度计，应用持有局部唤醒锁；实测一般每小时增加约 1~3% 电量，不需要时点通知栏"停止"
-- 检测算法（v3.2，手腕左右切动专用）：只看左右轴（设备 X）的线性加速度脉冲（lx = x − 重力分量）。切动一下包含两个脉冲（甩出去 + 刹车回），左右切两下产生 3 个交替拍，700ms 窗口内凑满即触发（脉冲门槛 2.5 m/s²）。敲台面是垂直冲量、X 轴无脉冲；走路/口袋摆幅太弱太慢；拍与拍之间朝向扫过 >70° 判为翻转拒绝
+- 检测算法（v3.3，手腕左右切动专用）：看左右轴（设备 X）的线性加速度脉冲（lx = x − 重力分量）。切动一下包含两个脉冲（甩出去 + 刹车回），左右切两下在 600ms 窗口内产生 3 个交替拍即触发（脉冲门槛 3.5 m/s²）；触发前做方向能量优势校验（X 轴能量 ≥ Y+Z 合计的 60%），上下切动和带手腕转动的动作 Y/Z 能量占优被拒绝。敲台面是垂直冲量、X 轴无脉冲；走路/口袋摆幅太弱太慢；拍与拍之间朝向扫过 >70° 判为翻转拒绝
 - `minSdk 26`（Android 8.0）/ `targetSdk 34`；前台服务类型 `specialUse`
 - 关键文件：`ShakeDetector.kt`（手势逻辑）、`TorchController.kt`（手电筒）、`ShakeService.kt`（服务+唤醒锁+自动关）、`MainActivity.kt`（界面+权限+语言）、`LocaleHelper.kt`（应用内语言）、`BootReceiver.kt`（开机恢复）
 - APK 为 debug 签名、供个人使用；应用**无网络权限**、不存储任何数据
