@@ -4,57 +4,59 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * 摇晃手势检测器（v3.1，简化版，微信"摇一摇"同款脉冲检测思路）。
+ * 摇晃手势检测器（v3.2，手腕"左右切动"专用）。
  *
- * 触发动作：手拿手机，快速甩动 2 下（0.5 秒内完成）。
+ * 目标手势：竖屏持机，手腕像切菜一样快速左右切动两下
+ * （轻快利落，半秒内完成）。
  *
- * 原理：
- * - 每帧传感器数据计算与上一帧的差值 delta = |Δx|+|Δy|+|Δz|。
- *   快速甩动时手机速度在极短时间内剧烈变化，delta 会瞬间冲高
- *   （典型 3~16）；走路、口袋、慢速摆手、缓慢翻转的 delta 都很小
- *   （典型 <1）——"快不快"直接由这个信号体现，幅度门槛一卡，
- *   弱动作全部排除。
- * - delta 超过 [eventDelta] 记为一下"甩动"；相邻两下用 [minGapMs]
- *   毫秒去抖（单次磕碰的连续高帧只算一下）。
- * - [windowMs] 毫秒内凑满 [requiredFlicks] 下即触发。
- * - 翻转保护：第一下时记录重力方向，第二下时若朝向相对扫过超过
- *   约 70°（cos < [maxOrientationCos]）判为翻转/翻搅，本下作废
- *   并作为新序列起点。正常甩两下的手腕转角远小于 70°。
+ * 原理——只看"左右轴"（设备 X 轴）的线性加速度脉冲：
+ * - 每帧计算线性加速度 lx = x - 重力X 分量（重力传感器扣除）。
+ *   左右切动的发力全部落在这个轴上；敲台面、走路、拿放手机
+ *   主要是垂直轴动作，X 轴分量很小，天然被排除。
+ * - 每一次发力（甩出去 / 刹回来）形成一个 |lx| 超过 [pulseThreshold]
+ *   的脉冲。一下"切"包含两个脉冲（加速去 + 刹车回），左右切两下
+ *   产生"正-负-负-正"的脉冲序列，按折返计数得到 3 拍。
+ * - [windowMs] 毫秒内凑满 [requiredBeats] 个交替拍即触发；
+ *   只切一下只有 2 拍，不会触发。
+ * - 翻转保护：第一拍时记录重力方向，后续拍朝向扫过超过约 70°
+ *   （cos < [maxOrientationCos]）即作废序列。正常左右切的手腕
+ *   转角远小于 70°；翻转/翻搅会让朝向大幅扫过。
  * - 触发后进入 [cooldownMs] 毫秒冷却期。
  *
- * 注意：本机制与手机朝向无关（微信摇一摇亦如此），任何方向的
- * 快速两甩都会触发；如需严格"仅左右"可再加方向校验。
+ * 误触源对照：
+ * - 拍台面：敲击是垂直冲量，X 轴无脉冲 → 不触发
+ * - 走路/口袋：横向摆动幅度约 0.5~1.5，低于阈值 2.5；且步频
+ *   （约 500ms/步）凑不进 700ms 窗口的 3 拍
+ * - 拿起/放下/随手摆弄：动作缓而弱，X 轴脉冲到不了阈值
+ * - 翻转/翻搅：朝向扫过保护拒绝
  *
- * 调节：甩动没反应 → 调小 eventDelta（如 1.5）或调大 windowMs；
- * 太灵敏 → 调大 eventDelta 或调小 windowMs。
+ * 调节：切不动没反应 → 调小 pulseThreshold（试 2.0）或调大
+ * windowMs（试 900）；太灵敏 → 调大 pulseThreshold（试 3.5）。
  */
 class ShakeDetector(
-    private val eventDelta: Float = 2.0f,
-    private val requiredFlicks: Int = 2,
-    private val windowMs: Long = 500L,
-    private val minGapMs: Long = 100L,
+    private val pulseThreshold: Float = 2.5f,
+    private val requiredBeats: Int = 3,
+    private val windowMs: Long = 700L,
     private val maxOrientationCos: Float = 0.34f,
     private val cooldownMs: Long = 1200L,
     private val onShake: () -> Unit
 ) {
-    // 上一帧原始加速度（脉冲检测基准）
-    private var prevX = 0f
-    private var prevY = 0f
-    private var prevZ = 0f
-    private var prevReady = false
-
-    // 重力估计（翻转保护用朝向对比；优先重力传感器，否则低通滤波）
+    /** 重力估计（优先来自重力传感器，否则低通滤波） */
     private var gx = 0f
     private var gy = 0f
     private var gz = 0f
     private var gravityReady = false
     private var gravityFromSensor = false
 
-    // 甩动计数状态
-    private var flicks = 0          // 当前序列已记的"下"数
-    private var firstFlickAt = 0L   // 序列第一下时刻
-    private var lastFlickAt = 0L    // 最近一下时刻
-    private var refGx = 0f          // 第一下的重力方向（翻转保护基准）
+    // X 轴脉冲状态机
+    private var pulseSign = 0      // 0=空闲，±1=脉冲进行中
+    private var pulsePeak = 0f
+
+    // 拍计数
+    private var beats = 0          // 当前序列已计的拍数
+    private var firstBeatAt = 0L   // 序列第一拍时刻
+    private var lastBeatSign = 0   // 上一拍方向
+    private var refGx = 0f         // 第一拍的重力方向（翻转保护基准）
     private var refGy = 0f
     private var refGz = 0f
     private var refReady = false
@@ -87,73 +89,89 @@ class ShakeDetector(
             }
         }
 
-        // 首帧只建立基准
-        if (!prevReady) {
-            prevX = x; prevY = y; prevZ = z
-            prevReady = true
+        // 左右轴（X）线性加速度（扣重力）
+        val lx = if (gravityReady) x - gx else 0f
+
+        // X 轴脉冲状态机：超过阈值开始/跟踪一个脉冲，回落或换向即结束
+        if (pulseSign == 0) {
+            if (lx > pulseThreshold) {
+                pulseSign = 1
+                pulsePeak = lx
+            } else if (lx < -pulseThreshold) {
+                pulseSign = -1
+                pulsePeak = -lx
+            }
+        } else {
+            val sameSide = lx * pulseSign > 0f
+            if (sameSide && abs(lx) > pulsePeak) pulsePeak = abs(lx)
+            if (!sameSide || abs(lx) < pulseThreshold * 0.4f) {
+                val sign = pulseSign
+                pulseSign = 0
+                pulsePeak = 0f
+                onPulseComplete(sign, eventTimeMs)
+            }
+        }
+    }
+
+    /** 一个 X 轴脉冲结束：折返判定与拍计数 */
+    private fun onPulseComplete(sign: Int, eventTimeMs: Long) {
+        if (beats == 0 || eventTimeMs - firstBeatAt > windowMs) {
+            // 第一拍（或上一序列已超时）：开新序列
+            startSequence(sign, eventTimeMs)
+            return
+        }
+        if (sign == lastBeatSign) {
+            // 连续同向（未折返）：不计拍
             return
         }
 
-        // 脉冲检测：本帧与上一帧的差值
-        val delta = abs(x - prevX) + abs(y - prevY) + abs(z - prevZ)
-        prevX = x; prevY = y; prevZ = z
-        if (delta < eventDelta) return
-
-        // 记到一下甩动；去抖间隔内的连续高帧不重复计数
-        if (lastFlickAt > 0L && eventTimeMs - lastFlickAt < minGapMs) return
-
-        if (flicks == 0 || eventTimeMs - firstFlickAt > windowMs) {
-            // 序列第一下（或上一序列已超时）：开新序列
-            startSequence(eventTimeMs)
-            return
-        }
-
-        // 窗口内的第二下：翻转保护——朝向扫过过大则作废
+        // 翻转保护：相对第一拍朝向扫过过大 → 作废序列
         if (refReady && gravityReady) {
             val n1 = sqrt(refGx * refGx + refGy * refGy + refGz * refGz)
             val n2 = sqrt(gx * gx + gy * gy + gz * gz)
             if (n1 > 0.1f && n2 > 0.1f) {
                 val cos = (refGx * gx + refGy * gy + refGz * gz) / (n1 * n2)
                 if (cos < maxOrientationCos) {
-                    startSequence(eventTimeMs)
+                    resetSequence()
                     return
                 }
             }
         }
 
-        // 凑满：触发
-        flicks++
-        lastFlickAt = eventTimeMs
-        if (flicks >= requiredFlicks) {
+        beats++
+        lastBeatSign = sign
+        if (beats >= requiredBeats) {
             cooldownUntil = eventTimeMs + cooldownMs
             resetSequence()
             onShake()
         }
     }
 
-    /** 开启新甩动序列 */
-    private fun startSequence(eventTimeMs: Long) {
-        flicks = 1
-        firstFlickAt = eventTimeMs
-        lastFlickAt = eventTimeMs
+    /** 开启新拍序列 */
+    private fun startSequence(sign: Int, eventTimeMs: Long) {
+        resetSequence()
+        beats = 1
+        firstBeatAt = eventTimeMs
+        lastBeatSign = sign
         refGx = gx; refGy = gy; refGz = gz
         refReady = gravityReady
     }
 
     /** 清空当前序列（触发或翻转作废后） */
     private fun resetSequence() {
-        flicks = 0
-        firstFlickAt = 0L
-        lastFlickAt = 0L
+        beats = 0
+        firstBeatAt = 0L
+        lastBeatSign = 0
         refReady = false
     }
 
     /** 服务重启等场景下清空全部状态 */
     fun reset() {
-        prevReady = false
         gravityReady = false
         gravityFromSensor = false
         cooldownUntil = 0L
+        pulseSign = 0
+        pulsePeak = 0f
         resetSequence()
     }
 }

@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ShakeFlashlight</string>
-    <string name="status_running">Status: running — flick the phone quickly 2 times (within 0.5s) to toggle the flashlight</string>
+    <string name="status_running">Status: running — hold upright, flick left-right 2 times quickly (within 0.5s) to toggle the flashlight</string>
     <string name="status_stopped">Status: stopped</string>
     <string name="action_start">Enable shake flashlight</string>
     <string name="action_stop">Stop</string>
     <string name="action_autostart">MIUI autostart settings</string>
     <string name="action_battery">Ignore battery optimization</string>
-    <string name="guide">Instructions:\n1. Tap \"Enable shake flashlight\" above\n2. Allow the notification permission when prompted\n3. Recommended: tap the two buttons below to allow autostart and ignore battery optimization (required on MIUI, otherwise the background service gets killed)\n4. Then, with the screen on or off, hold the phone and flick it quickly 2 times within half a second to turn the flashlight on, and flick 2 times again to turn it off\n5. Forgot to turn it off? It switches off automatically after 5 minutes\n6. Note: any fast double-flick counts (direction-agnostic, like WeChat Shake)</string>
+    <string name="guide">Instructions:\n1. Tap \"Enable shake flashlight\" above\n2. Allow the notification permission when prompted\n3. Recommended: tap the two buttons below to allow autostart and ignore battery optimization (required on MIUI, otherwise the background service gets killed)\n4. Then, with the screen on or off, hold the phone upright and flick it left-right 2 times quickly within half a second to turn the flashlight on, and flick 2 times again to turn it off\n5. Forgot to turn it off? It switches off automatically after 5 minutes\n6. Note: tapping a table, walking, handling the phone or flipping it never triggers — only a fast left-right double-cut counts</string>
     <string name="battery_note">Note: this app keeps a foreground service listening for shakes, which uses a small amount of battery. Sensitivity can be tuned in ShakeDetector.kt (swingThreshold / maxSwingMs).</string>
-    <string name="toast_started">Enabled! Try flicking the phone 2 times quickly (within 0.5s)</string>
+    <string name="toast_started">Enabled! Try flicking left-right 2 times quickly (within 0.5s)</string>
     <string name="toast_stopped">Stopped</string>
     <string name="toast_permission_needed">Notification permission is needed to show the background status</string>
     <string name="toast_torch_failed">Torch toggle failed (camera may be in use)</string>
@@ -17,8 +17,8 @@
     <string name="toast_autostart_opened">Please allow autostart for this app on the next page</string>
     <string name="notif_channel_name">Shake status</string>
     <string name="notif_title">ShakeFlashlight</string>
-    <string name="notif_torch_on">Flashlight: on (flick 2 times quickly to turn off; auto-off in 5 min)</string>
-    <string name="notif_torch_off">Flashlight: off (flick 2 times quickly to turn on)</string>
+    <string name="notif_torch_on">Flashlight: on (flick left-right 2 times to turn off; auto-off in 5 min)</string>
+    <string name="notif_torch_off">Flashlight: off (flick left-right 2 times to turn on)</string>
     <string name="notif_stop">Stop</string>
     <string name="lang_label">Language</string>
     <string name="lang_system">Follow system</string>

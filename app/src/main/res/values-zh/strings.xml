@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">摇一摇手电筒</string>
-    <string name="status_running">状态：运行中 —— 半秒内快速甩动两下即可开关手电筒</string>
+    <string name="status_running">状态：运行中 —— 竖屏持机，手腕快速左右切动两下（半秒内）即可开关手电筒</string>
     <string name="status_stopped">状态：未运行</string>
     <string name="action_start">开启摇一摇手电筒</string>
     <string name="action_stop">停止</string>
     <string name="action_autostart">小米自启动设置</string>
     <string name="action_battery">忽略电池优化</string>
-    <string name="guide">使用说明：\n1. 点击上方"开启摇一摇手电筒"按钮\n2. 按提示允许通知权限\n3. 建议点击下面两个按钮，允许自启动并忽略电池优化（小米系统必需，否则后台会被杀）\n4. 之后无论亮屏还是黑屏，手持手机在半秒内快速甩动两下即可打开手电筒，再甩两下关闭\n5. 忘记关会自动熄灭：手电筒点亮超过5分钟将自动关闭\n6. 说明：机制与方向无关（同微信摇一摇），任何方向的快速两甩都会触发</string>
+    <string name="guide">使用说明：\n1. 点击上方"开启摇一摇手电筒"按钮\n2. 按提示允许通知权限\n3. 建议点击下面两个按钮，允许自启动并忽略电池优化（小米系统必需，否则后台会被杀）\n4. 之后无论亮屏还是黑屏，竖屏持机，手腕在半秒内快速左右切动两下即可打开手电筒，再切两下关闭\n5. 忘记关会自动熄灭：手电筒点亮超过5分钟将自动关闭\n6. 说明：敲台面、走路、拿放手机、翻转都不会触发，只有快速的左右切动才算</string>
     <string name="battery_note">提示：本应用通过常驻后台的前台服务监听摇晃，会消耗少量电量。摇动灵敏度可在源码 ShakeDetector.kt 中调整 swingThreshold（幅度）/ maxSwingMs（速度）参数。</string>
-    <string name="toast_started">已开启！试试半秒内快速甩动两下</string>
+    <string name="toast_started">已开启！试试半秒内快速左右切动两下</string>
     <string name="toast_stopped">已停止</string>
     <string name="toast_permission_needed">需要通知权限才能显示后台运行状态</string>
     <string name="toast_torch_failed">手电筒切换失败（可能正被相机占用）</string>
@@ -17,8 +17,8 @@
     <string name="toast_autostart_opened">请在打开的页面中允许本应用自启动</string>
     <string name="notif_channel_name">摇一摇状态</string>
     <string name="notif_title">摇一摇手电筒</string>
-    <string name="notif_torch_on">手电筒：开（再快甩两下关闭；5分钟自动关）</string>
-    <string name="notif_torch_off">手电筒：关（半秒内快甩两下打开）</string>
+    <string name="notif_torch_on">手电筒：开（再左右快切两下关闭；5分钟自动关）</string>
+    <string name="notif_torch_off">手电筒：关（半秒内左右快切两下打开）</string>
     <string name="notif_stop">停止</string>
     <string name="lang_label">语言</string>
     <string name="lang_system">跟随系统</string>
