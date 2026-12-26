@@ -1,94 +1,104 @@
-# 摇一摇手电筒（ShakeFlashlight）
+# ShakeFlashlight 摇一摇手电筒
 
-一个极简安卓应用：**快速左右摇三下手机 → 打开手电筒；再摇三下 → 关闭手电筒**。
-亮屏、黑屏状态下均可使用。
+**Shake your phone left-right 3 times quickly to turn the flashlight on; shake 3 times again to turn it off. Works with the screen on or off.**
+快速左右摇三下手机打开手电筒，再摇三下关闭。亮屏、黑屏状态下均可使用。
 
-## 功能特点
+---
+
+## English Documentation
+
+### Features
+
+- Shake detection works with the **screen off** (foreground service + partial wake lock keep the accelerometer active)
+- Flashlight controlled via the system `CameraManager.setTorchMode` — **no camera permission required**
+- Audible feedback tone on every toggle (higher pitch = on, lower = off), plus a persistent notification showing the current state
+- **Auto-off protection**: the flashlight switches itself off 5 minutes after being turned on
+- **In-app language selector**: Follow system / Chinese / English
+- **Anti-false-trigger design** (native-style oscillation counting): only repeated left-right swings count — walking, pockets, single bumps, flips, up-down and front-back motions do not trigger it
+- Boot auto-restore (requires autostart permission on MIUI)
+- Zero third-party dependencies, pure native Kotlin
+
+### How to get an APK (GitHub Actions online build)
+
+No Android development environment needed on your machine:
+
+1. Fork or clone this repository on GitHub
+2. Push any commit to `main` — the **Build Debug APK** workflow runs automatically
+3. When it finishes (green ✓), open the run page and download `shake-flashlight-debug-apk` under **Artifacts** (unzip to get `app-debug.apk`)
+4. Tagged releases (`v*`) are published automatically under **Releases** with the APK attached — permanent download, no expiry
+
+### Install & setup (Xiaomi / Redmi)
+
+1. Copy `app-debug.apk` to the phone and install; allow "unknown sources" when prompted
+2. Open the app, tap **Enable shake flashlight**, allow the notification permission
+3. Tap **Ignore battery optimization** → Allow
+4. **Required on MIUI**: tap **MIUI autostart settings** and allow autostart; also set the app's battery saver policy to **No restrictions** (Settings → Apps → ShakeFlashlight)
+5. Use: with screen on or off, shake left-right 3 times quickly → flashlight on; 3 times again → off. The notification has a **Stop** action to disable everything.
+
+### Usage notes & FAQ
+
+| Issue | Fix |
+|---|---|
+| Nothing happens with screen off | Check autostart allowed and battery policy = No restrictions; on some MIUI versions lock the app in Recents |
+| Toggle fails | The camera app may be holding the torch; close it and retry |
+| Too sensitive | Raise `threshold`… see `ShakeDetector.kt`: `peakThreshold` (default 2.5) or `directionRatio` (default 0.4) |
+| Too hard to trigger | Lower `peakThreshold` (try 2.0), then push to rebuild |
+| Change how many shakes | `requiredShakes` in `ShakeDetector.kt` (default 3) |
+
+### Battery & technical notes
+
+- A foreground service holds a partial wake lock so the accelerometer keeps delivering events with the screen off; expect a small battery cost (roughly 1–3% per hour)
+- Detection algorithm: oscillation counting on the accelerometer magnitude's deviation from gravity (~9.81 m/s²) with hysteresis — native-shake-style peak/trough alternation; a final directional energy check (X-axis ≥ 40%) filters pure vertical/fore-aft motion
+- `minSdk 26` (Android 8.0) / `targetSdk 34`; foreground service type `specialUse`
+- Key files: `ShakeDetector.kt` (gesture logic), `TorchController.kt` (torch), `ShakeService.kt` (service + wake lock + auto-off), `MainActivity.kt` (UI + permissions + language), `LocaleHelper.kt` (in-app locale), `BootReceiver.kt` (boot restore)
+- The APK is debug-signed and intended for personal use; the app has **no internet permission** and stores no data
+
+---
+
+## 中文文档
+
+### 功能特点
 
 - 黑屏状态下也能检测摇晃（前台服务 + 局部唤醒锁保持传感器工作）
 - 手电筒通过系统 `CameraManager.setTorchMode` 控制，**无需任何相机权限**
 - 切换成功时播放提示音反馈（开灯/关灯音高不同），通知栏实时显示手电筒状态
 - **超时保护**：手电筒点亮超过 5 分钟自动关闭，防止忘关烧屏/耗电
-- 通知栏提供"停止"按钮，可随时关闭监听
+- **应用内语言切换**：跟随系统 / 中文 / English
+- **防误触设计**（原生风格振荡计数）：只有左右往复晃动才计数——走路、口袋、单次磕碰、翻转、上下/前后晃都不会触发
 - 开机自动恢复（需系统允许自启动）
 - 零第三方依赖，纯原生 Kotlin
 
-## 如何获得 APK（GitHub Actions 在线编译）
+### 如何获得 APK（GitHub Actions 在线编译）
 
 本机无需安装任何安卓开发环境：
 
-1. 在 GitHub 上创建一个**新仓库**（例如 `shake-flashlight`），不要勾选任何初始化文件
-2. 在本项目目录执行：
+1. 在 GitHub 上 fork 或克隆本仓库
+2. 向 `main` 推送任意提交，**Build Debug APK** 工作流自动运行
+3. 编译完成（绿色 ✓）后进入该次运行页面，底部 **Artifacts** 处下载 `shake-flashlight-debug-apk`（解压得到 `app-debug.apk`）
+4. 打 `v*` 标签推送后会自动发布 **Release** 并附带 APK，永久可下载
 
-   ```bash
-   git init
-   git add .
-   git commit -m "初始版本：摇一摇手电筒"
-   git remote add origin https://github.com/<你的用户名>/shake-flashlight.git
-   git push -u origin main
-   ```
+### 手机安装与设置（小米/红米重点）
 
-3. 推送后 GitHub 会自动开始编译（仓库页面 **Actions** 标签可查看进度）
-4. 编译完成后，进入该次运行页面，页面底部 **Artifacts** 处下载
-   `shake-flashlight-debug-apk`（zip 解压后即为 `app-debug.apk`）
-5. 把 APK 传到手机上安装（详见下方"手机设置"）
+1. 将 `app-debug.apk` 传到手机点击安装，提示"未知来源"时允许
+2. 打开应用 → 点 **「开启摇一摇手电筒」** → 允许通知权限
+3. 点 **「忽略电池优化」** → 允许
+4. **小米必做**：点 **「小米自启动设置」** 允许自启动；另建议到 设置 → 应用管理 → 本应用 → 省电策略设为**无限制**
+5. 使用：亮屏或黑屏下快速左右摇三下 → 开手电筒；再摇三下 → 关。通知栏有**停止**按钮可关闭全部功能
 
-> 以后修改代码后重新 push，会自动重新编译，重复第 4 步下载新 APK。
-
-## 手机安装与设置（小米/红米重点）
-
-### 1. 安装 APK
-
-- 将 `app-debug.apk` 传到手机（数据线/微信文件传输/网盘均可），点击安装
-- 系统会提示"未知来源应用"，允许即可
-
-### 2. 首次打开应用
-
-1. 打开"摇一摇手电筒"，点击 **「开启摇一摇手电筒」**
-2. 弹出通知权限 → **允许**（用于显示后台状态和停止按钮）
-3. 点击 **「忽略电池优化」** → 选择"允许"
-
-### 3. 小米/红米必做：允许自启动
-
-MIUI/HyperOS 会杀后台，必须设置：
-
-- 点击应用内 **「小米自启动设置」** 按钮（或手动打开：手机管家 → 应用管理 →
-  摇一摇手电筒 → 开启"自启动"）
-- 另外建议在 **设置 → 应用设置 → 应用管理 → 摇一摇手电筒** 中，把
-  "省电策略" 设为 **无限制**
-
-### 4. 使用
-
-- 亮屏或黑屏状态下，**快速左右摇手机三下** → 手电筒打开（播放一声提示音）
-- **再快速摇三下** → 手电筒关闭
-- 忘记关也没关系：点亮超过 **5 分钟**会自动熄灭（再摇一下可重新点亮并重新计时）
-- 通知栏常驻显示当前手电筒状态，点通知可打开应用，通知上有"停止"按钮可关闭全部功能
-
-## 常见问题
+### 常见问题
 
 | 问题 | 解决 |
-|------|------|
-| 黑屏后摇不动 | 检查是否允许了自启动、电池策略是否为"无限制"；部分 MIUI 版本需在最近任务中给应用**上锁**（下拉应用卡片） |
-| 亮屏正常、黑屏失灵 | 同上；另外确认没有开启"超级省电/极致省电"模式 |
-| 切换时提示失败 | 手电筒可能正被相机应用占用，关闭相机后重试 |
+|---|---|
+| 黑屏后摇不动 | 检查是否允许自启动、电池策略是否"无限制"；部分 MIUI 版本需在最近任务中给应用上锁 |
+| 切换失败 | 手电筒可能正被相机占用，关闭相机后重试 |
 | 误触较多 | 调大 `ShakeDetector.kt` 中 `peakThreshold`（默认 2.5）或 `directionRatio`（默认 0.4） |
 | 摇不动没反应 | 调小 `peakThreshold`（可试 2.0），改后重新 push 编译 |
 | 想改摇几下触发 | `ShakeDetector.kt` 中 `requiredShakes`（默认 3） |
 
-## 电池消耗说明
+### 电池消耗与技术说明
 
-为在黑屏下持续监听加速度计，应用持有局部唤醒锁（CPU 不休眠）。
-加速度计本身功耗极低，主要开销来自 CPU 常驻，实测一般每小时增加约 1~3% 电量。
-如不需要时可点通知栏"停止"。
-
-## 技术说明
-
-- `minSdk 26`（Android 8.0）/ `targetSdk 34`
-- 前台服务类型 `specialUse`（Android 14 要求声明用途）
-- 摇晃判定（参考原生 shake 手势的振荡计数实现）：对加速度计合向量幅值围绕重力量（9.81）的偏离做带滞回的**峰谷交替计数**——平移和原地晃（含手腕转动）都能逐峰数清；要求连续三次交替峰谷、相邻间隔 60~700ms，触发后 1.2s 冷却。凑满次数后再做一次**方向弱校验**（线性加速度左右分量能量占比 ≥40%），过滤纯上下/前后晃；走路、口袋、单次磕碰、翻转因凑不齐"交替+紧凑节奏"而不会误触
-- 项目结构：
-  - `ShakeDetector.kt` —— 摇晃手势识别（纯逻辑，可调灵敏度）
-  - `TorchController.kt` —— 手电筒开关
-  - `ShakeService.kt` —— 前台服务 + 唤醒锁 + 传感器监听 + 5 分钟自动关灯
-  - `MainActivity.kt` —— 开关界面与权限引导
-  - `BootReceiver.kt` —— 开机恢复
+- 为在黑屏下持续监听加速度计，应用持有局部唤醒锁；实测一般每小时增加约 1~3% 电量，不需要时点通知栏"停止"
+- 检测算法：对加速度合向量幅值围绕重力量（9.81）的偏离做带滞回峰谷交替计数（原生 shake 手势通行实现）；凑满次数后做方向能量弱校验（X 轴占比 ≥40%）过滤上下/前后晃
+- `minSdk 26`（Android 8.0）/ `targetSdk 34`；前台服务类型 `specialUse`
+- 关键文件：`ShakeDetector.kt`（手势逻辑）、`TorchController.kt`（手电筒）、`ShakeService.kt`（服务+唤醒锁+自动关）、`MainActivity.kt`（界面+权限+语言）、`LocaleHelper.kt`（应用内语言）、`BootReceiver.kt`（开机恢复）
+- APK 为 debug 签名、供个人使用；应用**无网络权限**、不存储任何数据

@@ -101,6 +101,7 @@ class ShakeService : Service(), SensorEventListener {
             return START_NOT_STICKY
         }
 
+        createChannel()
         startForeground(NOTIFICATION_ID, buildNotification(torch.isEnabled))
         isRunning = true
 
@@ -148,7 +149,11 @@ class ShakeService : Service(), SensorEventListener {
         }
     }
 
+    /** 通知/频道名称按应用内所选语言本地化 */
+    private fun localizedContext(): Context = LocaleHelper.wrap(this)
+
     private fun buildNotification(torchOn: Boolean): Notification {
+        val ctx = localizedContext()
         val stopIntent = PendingIntent.getService(
             this, 0,
             Intent(this, ShakeService::class.java).setAction(ACTION_STOP),
@@ -161,23 +166,24 @@ class ShakeService : Service(), SensorEventListener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        return Notification.Builder(this, CHANNEL_ID)
+        return Notification.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_bolt)
-            .setContentTitle(getString(R.string.notif_title))
+            .setContentTitle(ctx.getString(R.string.notif_title))
             .setContentText(
-                getString(if (torchOn) R.string.notif_torch_on else R.string.notif_torch_off)
+                ctx.getString(if (torchOn) R.string.notif_torch_on else R.string.notif_torch_off)
             )
             .setContentIntent(contentIntent)
             .addAction(Notification.Action.Builder(
-                null, getString(R.string.notif_stop), stopIntent).build())
+                null, ctx.getString(R.string.notif_stop), stopIntent).build())
             .setOngoing(true)
             .build()
     }
 
     private fun createChannel() {
+        // 语言切换后名称可更新：重复创建同一 ID 的频道会刷新名称
         val channel = NotificationChannel(
             CHANNEL_ID,
-            getString(R.string.notif_channel_name),
+            localizedContext().getString(R.string.notif_channel_name),
             NotificationManager.IMPORTANCE_LOW
         )
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)

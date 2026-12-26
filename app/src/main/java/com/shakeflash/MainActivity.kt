@@ -12,11 +12,19 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
 
     companion object {
         const val PREFS_NAME = "shakeflash_prefs"
@@ -42,6 +50,7 @@ class MainActivity : Activity() {
         toggleButton.setOnClickListener { onToggleClicked() }
         findViewById<Button>(R.id.buttonAutoStart).setOnClickListener { openAutoStartSettings() }
         findViewById<Button>(R.id.buttonBattery).setOnClickListener { requestIgnoreBattery() }
+        setupLanguageSpinner()
 
         if (!hasTorchSupport()) {
             Toast.makeText(this, R.string.toast_no_torch, Toast.LENGTH_LONG).show()
@@ -67,6 +76,42 @@ class MainActivity : Activity() {
             if (!ShakeService.isRunning) startService()
         } else {
             Toast.makeText(this, R.string.toast_permission_needed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** 语言选择：跟随系统 / 中文 / 英文，切换后立即重建界面 */
+    private fun setupLanguageSpinner() {
+        val spinner = findViewById<Spinner>(R.id.languageSpinner)
+        val options = listOf(
+            getString(R.string.lang_system),
+            getString(R.string.lang_zh),
+            getString(R.string.lang_en)
+        )
+        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, options)
+        spinner.setSelection(
+            when (LocaleHelper.selectedLanguage(this)) {
+                "zh" -> 1
+                "en" -> 2
+                else -> 0
+            }
+        )
+        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: AdapterView<*>?, view: View?, position: Int, id: Long
+            ) {
+                val value = when (position) {
+                    1 -> "zh"
+                    2 -> "en"
+                    else -> "system"
+                }
+                if (LocaleHelper.selectedLanguage(this@MainActivity) != value) {
+                    prefs(this@MainActivity).edit()
+                        .putString(LocaleHelper.PREF_LOCALE, value).apply()
+                    recreate()
+                }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
     }
 

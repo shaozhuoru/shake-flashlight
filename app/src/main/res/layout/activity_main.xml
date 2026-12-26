@@ -32,6 +32,27 @@
             android:lineSpacingExtra="4dp"
             android:text="@string/guide" />
 
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:text="@string/lang_label"
+                android:textSize="16sp" />
+
+            <Spinner
+                android:id="@+id/languageSpinner"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="160dp" />
+        </LinearLayout>
+
         <Button
             android:id="@+id/buttonToggle"
             android:layout_width="match_parent"
