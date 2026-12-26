@@ -11,14 +11,12 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Build
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 
 /**
  * 前台服务：持有 PARTIAL_WAKE_LOCK 保证黑屏时 CPU 不深度休眠，
@@ -65,9 +63,26 @@ class ShakeService : Service(), SensorEventListener {
     private val torchTimeoutRunnable = Runnable {
         if (torch.isEnabled) {
             torch.toggle()
-            vibrateShort()
+            playToggleTone(torch.isEnabled)
             getSystemService(NotificationManager::class.java)
                 .notify(NOTIFICATION_ID, buildNotification(torch.isEnabled))
+        }
+    }
+
+    private var toneGenerator: ToneGenerator? = null
+
+    /** 切换反馈音：开灯=高音 beep，关灯=低音 beep；跟随系统通知音量 */
+    private fun playToggleTone(torchOn: Boolean) {
+        try {
+            val tg = toneGenerator
+                ?: ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100)
+                    .also { toneGenerator = it }
+            tg.startTone(
+                if (torchOn) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP,
+                150
+            )
+        } catch (e: Exception) {
+            // 音频流不可用时静默跳过，不影响手电筒功能
         }
     }
 
@@ -109,6 +124,8 @@ class ShakeService : Service(), SensorEventListener {
 
     override fun onDestroy() {
         handler.removeCallbacks(torchTimeoutRunnable)
+        toneGenerator?.release()
+        toneGenerator = null
         sensorManager.unregisterListener(this)
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
@@ -120,7 +137,7 @@ class ShakeService : Service(), SensorEventListener {
 
     private fun onShake() {
         val result = torch.toggle()
-        vibrateShort()
+        playToggleTone(torch.isEnabled)
         getSystemService(NotificationManager::class.java)
             .notify(NOTIFICATION_ID, buildNotification(torch.isEnabled))
 
@@ -166,19 +183,6 @@ class ShakeService : Service(), SensorEventListener {
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    private fun vibrateShort() {
-        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager)
-                .defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-        }
-        if (!vibrator.hasVibrator()) return
-        // 双段短振动：晃动过程中单次短振几乎无感，双振更明显
-        val waveform = longArrayOf(0, 70, 70, 70)
-        vibrator.vibrate(VibrationEffect.createWaveform(waveform, -1))
-    }
 
     override fun onSensorChanged(event: SensorEvent) {
         val (x, y, z) = event.values
