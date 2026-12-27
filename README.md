@@ -3,6 +3,8 @@
 **Hold the phone upright and flick it left-right 2 times quickly (within 0.5 seconds) to turn the flashlight on; flick 2 times again to turn it off. Works with the screen on or off.**
 竖屏持机，手腕在半秒内快速左右切动两下打开手电筒，再切两下关闭。亮屏、黑屏状态下均可使用。
 
+https://github.com/user-attachments/assets/b6bc0f26-660c-427c-9740-8c413f0ff599
+
 ---
 
 ## English Documentation
